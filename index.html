@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Judges</title>
   <meta name="description" content="Type something in and a panel of AI judges talks it through and scores it out of ten">
+  <meta property="og:title" content="Judges">
+  <meta property="og:description" content="Type something in and a panel of AI judges talks it through and scores it out of ten">
   <meta name="theme-color" content="#14213d">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -230,13 +232,25 @@
     @media (prefers-reduced-motion: reduce) {
       .figure *, .seat, .scorecard, .ticket { animation: none !important; }
     }
+
+    /* ---------- Example site panel ---------- */
+    .demo { margin: 28px 0 -8px; padding: 16px 18px; background: #fff4c2; border: 2px solid #18181b; border-radius: 14px; font-size: 15px; line-height: 1.45; }
+    .demo p { margin: 0; }
+    .demo a { color: #18181b; font-weight: 700; }
+    .demo-topics { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+    .demo-topics span { font-weight: 700; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; margin-right: 4px; }
+    .demo-topics a { padding: 5px 12px; border: 2px solid #18181b; border-radius: 999px; text-decoration: none; font-size: 14px; background: #fff; }
+    .demo-topics a.on { background: #18181b; color: #fff; }
+    .demo-list { display: grid; gap: 8px; margin-top: 12px; }
+    .demo-list button { cursor: pointer; text-align: left; font: 15px/1.4 'Atkinson Hyperlegible', system-ui, sans-serif; color: #18181b; background: #fff; border: 2px solid #e2cf7d; border-radius: 10px; padding: 9px 12px; }
+    .demo-list button:hover { border-color: #18181b; }
   </style>
 </head>
 <body>
 
   <header class="masthead">
     <div class="wrap masthead-row">
-      <a href="#" class="brand"><span class="brand-badge">10</span><span id="brand-title">Judges</span></a>
+      <a href="#" class="brand"><span class="brand-badge">10</span><span id="brand-title">AI Decision Lab - Panel of Judges</span></a>
       <div class="tools">
         <span id="on-air" class="on-air">On air</span>
         <button id="voices" class="voice-toggle" type="button" aria-pressed="true">
@@ -305,7 +319,9 @@
     const onAir = document.getElementById('on-air');
     const errorMessage = document.getElementById('error-message');
     const verdictEl = document.getElementById('verdict');
+    const cueCard = document.getElementById('cue-card');
     const BUTTON_WORDS = sendBtn.textContent;
+    let currentTopic = new URLSearchParams(location.search).get('topic') || 'soccer';
 
     function showError(message) {
       errorMessage.textContent = message;
@@ -695,7 +711,7 @@
         const res = await fetch('./api/judge', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ submission }),
+          body: JSON.stringify({ submission, topic: currentTopic }),
         });
         // A page opened straight from a file, or from GitHub Pages, has no
         // server behind it. Say that plainly rather than showing an error code.
@@ -722,24 +738,96 @@
       }
     }
 
+    function applyConfig(config) {
+      const title = config.title || config.topic;
+      document.title = title;
+      for (const id of ['title', 'footer-title']) {
+        document.getElementById(id).textContent = title;
+      }
+      if (config.intro) document.getElementById('intro').textContent = config.intro;
+      if (config.tip) document.getElementById('tip').textContent = config.tip;
+      document.getElementById('submission-label').textContent = config.submission;
+      box.placeholder = config.placeholder || '';
+      for (const k of Object.keys(seats)) delete seats[k];
+      buildSeats(config.judges);
+    }
+
+    function loadTopicConfig(topicId) {
+      return fetch(`./config.json?topic=${encodeURIComponent(topicId)}`, { cache: 'no-store' })
+        .then((r) => r.json())
+        .then(applyConfig)
+        .catch(() => { /* the page still works with the plain words already on it */ });
+    }
+
+    function renderDemoPanel(demo) {
+      const existing = document.getElementById('demo-panel');
+      if (existing) existing.remove();
+
+      const topic = demo.topics.find((t) => t.id === currentTopic) || demo.topics[0];
+      currentTopic = topic.id;
+
+      const panel = make('div', 'demo');
+      panel.id = 'demo-panel';
+      const intro = make('p');
+      intro.appendChild(make('strong', '', 'Example site. '));
+      intro.appendChild(document.createTextNode(`These are real answers from the AI judges, recorded on ${demo.recorded}. Pick an example, then press the black button. `));
+      const code = make('a', '', 'See the code');
+      code.href = 'https://github.com/jetlearn-curriculum/AI-Decision-Lab---Panel-of-Judges-4';
+      code.target = '_blank';
+      code.rel = 'noopener noreferrer';
+      intro.appendChild(code);
+      panel.appendChild(intro);
+
+      if (demo.topics.length > 1) {
+        const row = make('div', 'demo-topics');
+        row.appendChild(make('span', '', 'Topic'));
+        for (const t of demo.topics) {
+          const a = make('a', t === topic ? 'on' : '', t.config.topic);
+          a.href = `?topic=${t.id}`;
+          a.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (currentTopic === t.id) return;
+            if (canSpeak) speechSynthesis.cancel();
+            currentTopic = t.id;
+            history.replaceState(null, '', `?topic=${encodeURIComponent(t.id)}`);
+            showError('');
+            clearStage();
+            box.value = '';
+            applyConfig(t.config);
+            renderDemoPanel(demo);
+          });
+          row.appendChild(a);
+        }
+        panel.appendChild(row);
+      }
+
+      const list = make('div', 'demo-list');
+      for (const s of topic.samples) {
+        const b = make('button', '', s.submission);
+        b.type = 'button';
+        b.addEventListener('click', () => {
+          box.value = s.submission;
+          showError('');
+          box.focus();
+        });
+        list.appendChild(b);
+      }
+      panel.appendChild(list);
+      cueCard.parentElement.insertBefore(panel, cueCard);
+    }
+
     // Everything about the topic comes from config.json: the name, the
     // words at the top, even the example in the box, and the judges on the
     // stage. Switch config file and the whole page changes with it.
-    fetch('./config.json', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((config) => {
-        const title = config.title || config.topic;
-        document.title = title;
-        for (const id of ['brand-title', 'title', 'footer-title']) {
-          document.getElementById(id).textContent = title;
+    loadTopicConfig(currentTopic);
+    fetch('./demo.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((demo) => {
+        if (demo && Array.isArray(demo.topics) && demo.topics.length) {
+          renderDemoPanel(demo);
         }
-        if (config.intro) document.getElementById('intro').textContent = config.intro;
-        if (config.tip) document.getElementById('tip').textContent = config.tip;
-        document.getElementById('submission-label').textContent = config.submission;
-        box.placeholder = config.placeholder || '';
-        buildSeats(config.judges);
       })
-      .catch(() => { /* the page still works with the plain words already on it */ });
+      .catch(() => {});
 
     sendBtn.addEventListener('click', askThePanel);
     // Ctrl+Enter (or Cmd+Enter on a Mac) sends it, so a fast typer never has

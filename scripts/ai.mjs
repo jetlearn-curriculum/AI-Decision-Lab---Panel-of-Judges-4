@@ -48,10 +48,14 @@ async function askOnce(prompt, key) {
   return { text };
 }
 
+export function getGeminiApiKey() {
+  return process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY2 || process.env.GEMINI_API_KEY || '';
+}
+
 export async function askAI(prompt) {
-  const key = process.env.GEMINI_API_KEY;
+  const key = getGeminiApiKey();
   if (!key) {
-    throw new Error('The GEMINI_API_KEY secret is missing, so the judges cannot think. See the README.');
+    throw new Error('The GEMINI_API_KEY_2 / GEMINI_API_KEY secret is missing, so the judges cannot think.');
   }
 
   // A busy AI often frees up a moment later, so try three times, waiting

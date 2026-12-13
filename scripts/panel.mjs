@@ -71,7 +71,7 @@ export function verdict(method, scores) {
 // About 100 words. Every submission in the test sets is well under this.
 const MAX_CHARACTERS = 600;
 
-function checkFirst(submission) {
+export function checkFirst(submission) {
   if (!/\p{L}/u.test(submission)) {
     return 'There are no words in that. Tell the judges what you mean, in a sentence.';
   }

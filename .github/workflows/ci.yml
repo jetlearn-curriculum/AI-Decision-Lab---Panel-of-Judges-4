@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Lint scripts
+        run: npm run lint
+
+      - name: Build check
+        run: npm run build
+
+      - name: Validate JSON configs
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            for (const file of ['package.json', 'metadata.json', 'config.json', 'config.musicals.json', 'config.inventions.json', 'docs/demo.json']) {
+              JSON.parse(fs.readFileSync(file, 'utf8'));
+            }
+          "
+
+      - name: Smoke test server (no-key demo mode)
+        run: |
+          node scripts/server.mjs &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          sleep 1
+          curl -sf http://localhost:3000/ > /dev/null
+          curl -sf http://localhost:3000/config.json > /dev/null
+          curl -sf http://localhost:3000/demo.json > /dev/null
+          curl -sf -X POST http://localhost:3000/api/judge \
+            -H "Content-Type: application/json" \
+            -d '{"topic":"soccer","submission":"Haaland"}' | grep -q '"status":"more"'
+          curl -sf -X POST http://localhost:3000/api/judge \
+            -H "Content-Type: application/json" \
+            -d '{"topic":"inventions","submission":"An umbrella."}' | grep -q '"status":"scored"'

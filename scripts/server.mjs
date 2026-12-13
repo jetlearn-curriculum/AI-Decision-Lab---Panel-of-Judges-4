@@ -21,7 +21,8 @@
 
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { runPanel } from './panel.mjs';
+import { checkFirst, runPanel } from './panel.mjs';
+import { getGeminiApiKey } from './ai.mjs';
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -30,14 +31,18 @@ const PORT = Number(process.env.PORT || 3000);
 // command yourself. Otherwise plain config.json.
 const CONFIG_PATH = process.argv[2] || process.env.CONFIG_PATH || 'config.json';
 
+const TOPIC_CONFIGS = {
+  soccer: 'config.json',
+  musicals: 'config.musicals.json',
+  inventions: 'config.inventions.json',
+};
+
 // The only files the browser is allowed to have. Anything not on this list,
 // including the .env file with the key in it, is never sent out.
 const PUBLIC_FILES = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
-  // Whichever topic is running, the page asks for it by the same name, so
-  // the page never needs to know which file it came from.
-  '/config.json': { file: CONFIG_PATH, type: 'application/json; charset=utf-8' },
+  '/demo.json': { file: 'docs/demo.json', type: 'application/json; charset=utf-8' },
 };
 
 // Nobody needs to send more than this. It stops someone from pasting a whole
@@ -64,26 +69,62 @@ async function readBody(req) {
 
 // The config is read fresh every time, so a learner who changes config.json
 // sees the change on the next button press without restarting anything.
-async function loadConfig() {
-  return JSON.parse(await readFile(CONFIG_PATH, 'utf8'));
+async function loadConfig(topic) {
+  const file = TOPIC_CONFIGS[topic] || CONFIG_PATH;
+  return JSON.parse(await readFile(file, 'utf8'));
+}
+
+async function loadDemo() {
+  return JSON.parse(await readFile('docs/demo.json', 'utf8'));
 }
 
 const server = createServer(async (req, res) => {
-  const path = new URL(req.url, 'http://localhost').pathname;
+  const url = new URL(req.url, 'http://localhost');
+  const path = url.pathname;
 
   if (req.method === 'POST' && path === '/api/judge') {
     try {
-      const { submission } = JSON.parse(await readBody(req));
+      const { submission, topic } = JSON.parse(await readBody(req));
       const text = String(submission || '').trim();
       if (!text) return sendJSON(res, 400, { error: 'Type something in the box first.' });
-      const result = await runPanel(await loadConfig(), text);
-      return sendJSON(res, 200, result);
+
+      const config = await loadConfig(topic);
+      if (getGeminiApiKey()) {
+        const result = await runPanel(config, text);
+        return sendJSON(res, 200, result);
+      }
+
+      const demo = await loadDemo();
+      const activeTopic = demo.topics.find((t) => t.id === (topic || 'soccer')) || demo.topics[0];
+      const hit = activeTopic.samples.find((s) => s.submission === text);
+      if (hit) {
+        await new Promise((r) => setTimeout(r, 900));
+        return sendJSON(res, hit.status || 200, hit.response);
+      }
+
+      const problem = checkFirst(text);
+      if (problem) {
+        return sendJSON(res, 200, {
+          status: 'more',
+          results: [],
+          verdict: { method: config.verdict, score: null, why: problem },
+        });
+      }
+
+      return sendJSON(res, 400, {
+        error: 'This example mode replays answers recorded from the real AI judges without an API key. Pick an example from the yellow box above, or add a GEMINI_API_KEY to judge custom text.',
+      });
     } catch (err) {
       // The full detail goes in the terminal for whoever is running the
       // server. The page gets a plain sentence.
       console.error(err);
       return sendJSON(res, 500, { error: err.message });
     }
+  }
+
+  if (req.method === 'GET' && path === '/config.json') {
+    const topic = url.searchParams.get('topic');
+    return sendJSON(res, 200, await loadConfig(topic));
   }
 
   const page = PUBLIC_FILES[path];
@@ -107,9 +148,9 @@ const server = createServer(async (req, res) => {
   send(res, 404, 'text/plain; charset=utf-8', 'Not found');
 });
 
-server.listen(PORT, () => {
-  console.log(`The judges are ready at http://localhost:${PORT} (topic file: ${CONFIG_PATH})`);
-  if (!process.env.GEMINI_API_KEY) {
-    console.log('Warning: no GEMINI_API_KEY found. The page will load, but the judges cannot score anything yet.');
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`The judges are ready at http://0.0.0.0:${PORT} (topic file: ${CONFIG_PATH})`);
+  if (!getGeminiApiKey()) {
+    console.log('Warning: no GEMINI_API_KEY_2 or GEMINI_API_KEY found. Replaying recorded demo answers.');
   }
 });

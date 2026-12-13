@@ -1,60 +1,59 @@
-# AI Architects · Project 8: All topics (checkpoint)
+# AI Decision Lab - Panel of Judges
 
-**See it working:** [https://hecsh.github.io/ai-architects-p8-all-topics/](https://hecsh.github.io/ai-architects-p8-all-topics/). This example site replays real answers recorded from the judges, so you can try the examples without a key. It lives in the `docs` folder; you do not need to change it.
+**See it working:** [https://hecsh.github.io/ai-architects-p8-all-topics/](https://hecsh.github.io/ai-architects-p8-all-topics/). The example panel in the app replays real answers recorded from the judges (`docs/demo.json`), so you can try all topics and examples without an API key.
 
 Finished state of Projects 5 to 8. Four things are working here:
 
 - **A panel of three judges and a verdict**, from Project 6.
-- **Any topic**, from Project 7. Everything about a topic lives in a config file, and the code does not know which topic it is running.
+- **Any topic**, from Project 7. Everything about a topic lives in a config file, and you can switch between **Soccer**, **Musicals**, and **Inventions** directly in the yellow example panel or via `config*.json`.
 - **A third topic, inventions.** This one is a different shape. In soccer and musicals you choose from things that exist. In inventions you make the thing up. The judges are told which shape they are judging, so nobody marks an invention down for not existing yet.
 - **Awkward input.** One word, nonsense, a question instead of an answer, or something far too long. The panel asks for more instead of inventing a score for nothing.
 
-Use this repo as the starting point for Project 8, or as the catch-up checkpoint for anyone who fell behind.
-
-**Needs a key:** a `GEMINI_API_KEY`, the same kind of key you used in Projects 3 and 4.
+**Works with or without a key:** Without a key, the app replays recorded judge answers for the built-in examples (and runs rule-based checks like one-word or oversized input). Add a `GEMINI_API_KEY_2` or `GEMINI_API_KEY` secret to judge any custom submission live.
 
 ## How this repo works
 
 | File | What it does |
 | --- | --- |
-| `index.html` | The web page. A box, a button, a stage where three judges talk and hold up their scores, and the verdict. Every word about the topic is filled in from the config file. |
+| `index.html` | The web page. Includes the yellow example panel (topic switcher + recorded sample buttons), the input box, the animated stage where three judges talk and hold up their scores, and the verdict. |
 | `config.json` | The soccer topic: its name, the words on the page, what gets sent in, the verdict method, and the three judges. |
 | `config.musicals.json` | The musicals topic. Same shape as soccer, different everything. |
 | `config.inventions.json` | The inventions topic. A different shape: the submission is made up, not chosen. |
+| `docs/demo.json` | Recorded judge answers for Soccer, Musicals, and Inventions used when no API key is configured. |
 | `avatars/` | The judges' pictures, with moving parts. Add your own judges' pictures here. |
-| `scripts/server.mjs` | The server. Hands out the page, and passes each submission to the panel. |
+| `scripts/server.mjs` | The server. Serves the page, topic configs, and `demo.json`, and routes `/api/judge` to live AI when a key is present or replays recorded answers when no key is set. |
 | `scripts/panel.mjs` | The panel. Catches awkward input, asks every judge at the same time, then works out the verdict. |
 | `scripts/judge.mjs` | One judge. Turns a judge from the config file into instructions for the AI, adds the three rules and the topic's shape, and reads the score out of the answer. |
-| `scripts/ai.mjs` | The only file that talks to the AI. If the AI or the hosting ever changes, this is the only file that changes. |
-| `.env` | Your secret key. You make this file yourself, and it never gets uploaded. |
+| `scripts/ai.mjs` | The only file that talks to the AI (`GEMINI_API_KEY_2`, `GEMINI_API_KEY2`, or `GEMINI_API_KEY`). If the AI or the hosting ever changes, this is the only file that changes. |
+| `package.json` | Defines `npm run dev`, `start`, `build`, and `lint` scripts for running the Node.js server. |
+| `.env.example` | Lists the supported environment variables (`GEMINI_API_KEY`, `GEMINI_API_KEY_2`, `AI_MODEL`, `GEMINI_URL`, `CONFIG_PATH`, `PORT`). |
 
 ## Run it on your own computer
 
 You need Node.js 22 or newer. Type `node --version` in a terminal to check.
 
-1. Press **Use this template** at the top of this page to make your own copy. Then get it onto your computer: press the green **Code** button and choose **Download ZIP**, and unzip it.
-2. In the project folder, make a file called `.env` with one line in it:
+1. Run the server right away (no API key required for the recorded examples):
 
    ```
-   GEMINI_API_KEY=paste-your-key-here
+   npm run dev
    ```
 
-   There is an example in `.env.example`. The `.gitignore` file stops `.env` from ever being uploaded.
-
-3. In a terminal, in the project folder, run:
+2. Optional — to judge custom submissions live with Gemini, add `GEMINI_API_KEY_2` or `GEMINI_API_KEY` in **Settings > Secrets** (or create a `.env` file based on `.env.example` and run `node --env-file=.env scripts/server.mjs`).
 
    ```
-   node --env-file=.env scripts/server.mjs
+   GEMINI_API_KEY_2=paste-your-key-here
    ```
 
-4. Open **http://localhost:3000** in your browser.
-5. Type an opinion and press **Ask the panel**.
+   The `.gitignore` file stops `.env` from ever being uploaded.
+
+3. Open **http://localhost:3000** in your browser.
+4. Pick a topic and click an example in the yellow box (or type your own opinion if an API key is configured), then press **Ask the panel**.
 
 To stop the server, click in the terminal and press **Ctrl+C**.
 
 ## Switch topic
 
-Add the topic's config file to the end of the command:
+You can switch between **Soccer**, **Musicals**, and **Inventions** directly in the yellow **Topic** bar on the page (`?topic=soccer`, `?topic=musicals`, `?topic=inventions`), or pass a config file on the command line:
 
 ```
 node --env-file=.env scripts/server.mjs config.musicals.json

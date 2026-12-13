@@ -318,7 +318,7 @@
 
   <header class="masthead">
     <div class="wrap masthead-row">
-      <a href="#" class="brand"><span class="brand-badge">10</span><span id="brand-title">Judges</span></a>
+      <a href="#" class="brand"><span class="brand-badge">10</span><span id="brand-title">AI Decision Lab - Panel of Judges</span></a>
       <div class="tools">
         <span id="on-air" class="on-air">On air</span>
         <button id="voices" class="voice-toggle" type="button" aria-pressed="true">
@@ -812,7 +812,7 @@
       .then((config) => {
         const title = config.title || config.topic;
         document.title = title;
-        for (const id of ['brand-title', 'title', 'footer-title']) {
+        for (const id of ['title', 'footer-title']) {
           document.getElementById(id).textContent = title;
         }
         if (config.intro) document.getElementById('intro').textContent = config.intro;

@@ -228,7 +228,42 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .figure *, .seat, .scorecard, .ticket { animation: none !important; }
+      .figure *, .seat, .scorecard, .ticket, .recent-item { animation: none !important; transition: none !important; }
+    }
+
+    /* ---------- Recent scores ---------- */
+    .recent { padding-top: 40px; margin-bottom: 8px; }
+    .recent-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+    .recent-title { margin: 0; font-family: var(--display); font-weight: 800; font-size: clamp(24px, 4vw, 30px); letter-spacing: -0.02em; color: var(--ink); }
+    .recent-desc { margin: 6px 0 0; font-size: 16px; color: var(--muted); }
+    .recent-clear {
+      cursor: pointer; font: 700 14px var(--body); color: var(--ink); background: var(--card);
+      border: 2px solid #ded6c6; border-radius: 999px; padding: 6px 18px; transition: all 0.15s; flex-shrink: 0;
+    }
+    .recent-clear:hover { border-color: var(--ink); }
+    .recent-list { display: flex; flex-direction: column; gap: 14px; }
+    .recent-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 18px;
+      padding: 18px 22px; background: var(--card); color: var(--ink);
+      border: 3px solid var(--ink); border-radius: 14px; box-shadow: 6px 6px 0 var(--ink);
+      cursor: pointer; text-align: left; width: 100%; transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .recent-item:hover { transform: translateY(-2px); box-shadow: 8px 8px 0 var(--ink); }
+    .recent-content { flex: 1; min-width: 0; }
+    .recent-text { margin: 0 0 6px; font-size: 17px; font-weight: 800; line-height: 1.35; color: var(--ink); word-break: break-word; }
+    .recent-breakdown { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.35; }
+    .recent-badge {
+      display: inline-flex; align-items: baseline; justify-content: center;
+      background: var(--gold); border: 2px solid var(--ink); border-radius: 9px;
+      padding: 6px 14px; font-family: var(--display); font-weight: 800; font-size: 22px;
+      color: var(--ink); flex-shrink: 0; white-space: nowrap; line-height: 1;
+    }
+    .recent-badge small { font-size: 14px; font-weight: 800; margin-left: 1px; }
+
+    @media (max-width: 720px) {
+      .recent-item { padding: 14px 16px; gap: 12px; }
+      .recent-badge { font-size: 18px; padding: 5px 10px; }
+      .recent-badge small { font-size: 12px; }
     }
   </style>
   <!-- EXAMPLE SITE ONLY. This copy of the page has no server and no key.
@@ -372,6 +407,18 @@
       </div>
       <div id="verdict-number" class="ticket-score"><span id="verdict-score"></span><small>/10</small></div>
     </div>
+  </section>
+
+  <!-- Recent scores -->
+  <section id="recent" class="wrap recent">
+    <div class="recent-header">
+      <div>
+        <h2 class="recent-title">Recent scores</h2>
+        <p class="recent-desc">Click any past answer to load it back in and rewrite it.</p>
+      </div>
+      <button id="clear-recent" class="recent-clear" type="button">Clear</button>
+    </div>
+    <div id="recent-list" class="recent-list"></div>
   </section>
 
   <footer>
@@ -730,7 +777,7 @@
     // ---------- The show ----------
     // The judges speak one at a time, in seat order, and each holds up a
     // card when they finish. Then the verdict.
-    async function performAnswer(data) {
+    async function performAnswer(data, submission) {
       for (const seat of Object.values(seats)) {
         seat.el.classList.remove('thinking');
         seat.bubble.hidden = true;
@@ -748,6 +795,9 @@
         await speak(all[Math.floor(all.length / 2)], data.verdict.why);
       }
       showVerdict(data);
+      if (data.status === 'scored' && data.verdict && data.verdict.score !== null && submission) {
+        addRecentScore(submission, data);
+      }
     }
 
     skipBtn.addEventListener('click', () => {
@@ -789,7 +839,7 @@
 
         sendBtn.textContent = 'The panel is speaking...';
         skipBtn.hidden = false;
-        await performAnswer(data);
+        await performAnswer(data, submission);
       } catch (err) {
         clearStage();
         const offline = err instanceof TypeError; // fetch could not reach anything at all
@@ -829,6 +879,118 @@
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) askThePanel();
     });
+
+    // ---------- Recent scores ----------
+    const DEFAULT_RECENT_SCORES = [
+      {
+        submission: 'Palmer should start ahead of Foden. He has more goal involvements and he is the GOAT',
+        breakdown: 'The Pundit: 5 · The Analyst: 5 · The Supporter: 7',
+        score: '5.7'
+      },
+      {
+        submission: 'Palmer should start ahead of Foden. He has more goal involvements this season and he takes the set pieces.',
+        breakdown: 'The Pundit: 9 · The Analyst: 9 · The Supporter: 9',
+        score: '9'
+      },
+      {
+        submission: 'Palmer should start ahead of Foden. He has more goal involvements this season and he takes the set pieces.',
+        breakdown: 'The Pundit: 9 · The Analyst: 9 · The Supporter: 9',
+        score: '9'
+      }
+    ];
+
+    const recentSection = document.getElementById('recent');
+    const recentList = document.getElementById('recent-list');
+    const clearRecentBtn = document.getElementById('clear-recent');
+
+    function getRecentScores() {
+      try {
+        const raw = localStorage.getItem('recent_scores');
+        if (raw === null) return [...DEFAULT_RECENT_SCORES];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [...DEFAULT_RECENT_SCORES];
+      }
+    }
+
+    function saveRecentScores(scores) {
+      try {
+        localStorage.setItem('recent_scores', JSON.stringify(scores));
+      } catch {}
+    }
+
+    function renderRecentScores() {
+      if (!recentList || !recentSection) return;
+      const scores = getRecentScores();
+      recentList.innerHTML = '';
+      if (!scores.length) {
+        recentSection.hidden = true;
+        return;
+      }
+      recentSection.hidden = false;
+
+      for (const item of scores) {
+        const card = make('article', 'recent-item');
+        card.setAttribute('role', 'button');
+        card.setAttribute('tabindex', '0');
+
+        const content = make('div', 'recent-content');
+        const textEl = make('p', 'recent-text', item.submission);
+        const breakdownEl = make('p', 'recent-breakdown', item.breakdown);
+        content.append(textEl, breakdownEl);
+
+        const badge = make('div', 'recent-badge');
+        badge.textContent = String(item.score);
+        const small = make('small', '', '/10');
+        badge.appendChild(small);
+
+        card.append(content, badge);
+
+        const loadThis = () => {
+          box.value = item.submission;
+          showError('');
+          box.focus();
+          cueCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+
+        card.addEventListener('click', loadThis);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            loadThis();
+          }
+        });
+
+        recentList.appendChild(card);
+      }
+    }
+
+    if (clearRecentBtn) {
+      clearRecentBtn.addEventListener('click', () => {
+        saveRecentScores([]);
+        renderRecentScores();
+      });
+    }
+
+    function addRecentScore(submissionText, data) {
+      const breakdown = (data.results || [])
+        .filter((r) => r.score !== null && r.score !== undefined)
+        .map((r) => `${r.judge}: ${r.score}`)
+        .join(' · ');
+
+      const scores = getRecentScores();
+      scores.unshift({
+        submission: submissionText,
+        breakdown: breakdown || 'No score breakdown',
+        score: String(data.verdict.score)
+      });
+      if (scores.length > 20) scores.length = 20;
+      saveRecentScores(scores);
+      renderRecentScores();
+    }
+
+    renderRecentScores();
   </script>
 </body>
 </html>

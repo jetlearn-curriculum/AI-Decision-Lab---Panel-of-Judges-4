@@ -465,7 +465,19 @@
     }
     voicesBtn.addEventListener('click', () => {
       voicesOn = !voicesOn;
-      if (!voicesOn && canSpeak) speechSynthesis.cancel();
+      if (!voicesOn && canSpeak) {
+        speechSynthesis.cancel();
+      } else if (voicesOn && canSpeak) {
+        try {
+          if (speechSynthesis.paused) speechSynthesis.resume();
+          const testLine = new SpeechSynthesisUtterance('Voices on');
+          testLine.volume = 1;
+          const sampleSeat = Object.values(seats)[0];
+          const v = getVoiceForSeat(sampleSeat);
+          if (v) testLine.voice = v;
+          speechSynthesis.speak(testLine);
+        } catch (e) {}
+      }
       try { localStorage.setItem('voices', voicesOn ? 'on' : 'off'); } catch {}
       showVoiceButton();
     });
@@ -502,27 +514,60 @@
 
     function loadVoices() {
       if (!canSpeak) return;
-      goodVoices = speechSynthesis.getVoices()
-        .filter((v) => /^en[-_]/i.test(v.lang) && !SILLY_VOICES.test(v.name))
+      const all = speechSynthesis.getVoices() || [];
+      if (!all.length) return;
+
+      const isEn = (v) => /^en\b|^en[-_]/i.test(v.lang);
+      let candidates = all.filter((v) => isEn(v) && !SILLY_VOICES.test(v.name))
         .sort((a, b) => voiceQuality(b) - voiceQuality(a));
+      if (!candidates.length) candidates = all.filter(isEn);
+      if (!candidates.length) candidates = all;
+
+      goodVoices = candidates;
       voiceFor.clear();
       const used = new Set();
-      for (const seat of Object.values(seats)) {
-        const accent = (seat.judge.voice && seat.judge.voice.accent) || SEAT_ACCENTS[seat.index % SEAT_ACCENTS.length];
-        const gender = seat.judge.voice && seat.judge.voice.gender;
-        const sameAccent = (v) => v.lang.replace('_', '-').toLowerCase().startsWith(accent.toLowerCase());
+      const seatList = Object.values(seats);
+      seatList.forEach((seat, idx) => {
+        const accent = (seat.judge && seat.judge.voice && seat.judge.voice.accent) || SEAT_ACCENTS[idx % SEAT_ACCENTS.length];
+        const gender = seat.judge && seat.judge.voice && seat.judge.voice.gender;
+        const sameAccent = (v) => v.lang.replace('_', '-').toLowerCase().startsWith(accent.toLowerCase().slice(0, 5));
         const free = (v) => !used.has(v);
-        // Best match first: right accent and voice, then right voice, then
-        // right accent, then anything not taken yet.
-        const pick = goodVoices.find((v) => free(v) && sameAccent(v) && soundsLike(v, gender))
-          || goodVoices.find((v) => free(v) && soundsLike(v, gender))
-          || goodVoices.find((v) => free(v) && sameAccent(v))
-          || goodVoices.find(free)
-          || goodVoices[0];
-        if (pick) { voiceFor.set(seat, pick); used.add(pick); }
-      }
+
+        const pick = candidates.find((v) => free(v) && sameAccent(v) && soundsLike(v, gender))
+          || candidates.find((v) => free(v) && soundsLike(v, gender))
+          || candidates.find((v) => free(v) && sameAccent(v))
+          || candidates.find(free)
+          || candidates[idx % candidates.length]
+          || candidates[0];
+
+        if (pick) {
+          voiceFor.set(seat, pick);
+          used.add(pick);
+        }
+      });
     }
-    if (canSpeak) speechSynthesis.addEventListener('voiceschanged', loadVoices);
+
+    function getVoiceForSeat(seat) {
+      if (voiceFor.has(seat) && voiceFor.get(seat)) return voiceFor.get(seat);
+      loadVoices();
+      if (voiceFor.has(seat) && voiceFor.get(seat)) return voiceFor.get(seat);
+      const all = (canSpeak && speechSynthesis.getVoices()) || [];
+      if (all.length > 0) {
+        const isEn = (v) => /^en\b|^en[-_]/i.test(v.lang);
+        const pick = all.find(isEn) || all[0];
+        if (pick && seat) voiceFor.set(seat, pick);
+        return pick;
+      }
+      return null;
+    }
+
+    if (canSpeak) {
+      speechSynthesis.onvoiceschanged = loadVoices;
+      speechSynthesis.addEventListener('voiceschanged', loadVoices);
+      loadVoices();
+      setTimeout(loadVoices, 300);
+      setTimeout(loadVoices, 1000);
+    }
 
     // Things to stop at once if someone presses Skip.
     let skipping = false;
@@ -562,32 +607,58 @@
       return new Promise((resolve) => {
         let finished = false;
         let typing;
+        let safety;
+        let talkFallback;
+        let line;
         const done = () => {
           if (finished) return;
           finished = true;
           clearInterval(typing);
           clearTimeout(safety);
+          clearTimeout(talkFallback);
           stopNow.delete(done);
           stopMouth(seat);
           show(words.length);
+          if (line && window._activeUtterance === line) {
+            window._activeUtterance = null;
+          }
           resolve();
         };
         stopNow.add(done);
 
-        // Without a voice: type the words at reading speed.
-        if (!voicesOn || !canSpeak || !voiceFor.get(seat)) {
+        // Without a voice: type the words at reading speed if voices turned off or unsupported
+        if (!voicesOn || !canSpeak) {
           startMouth(seat);
           typing = setInterval(() => (shown >= words.length ? done() : show(shown + 1)), 170);
-          var safety = setTimeout(done, 400 + words.length * 200);
+          safety = setTimeout(done, 400 + words.length * 200);
           return;
         }
 
-        const style = seat.judge.voice || {};
-        const line = new SpeechSynthesisUtterance(sentence);
-        line.voice = voiceFor.get(seat);
-        line.lang = line.voice.lang;
-        line.pitch = style.pitch || [0.95, 1.0, 1.08][seat.index % 3];
-        line.rate = style.rate || [1.05, 0.97, 1.1][seat.index % 3];
+        const style = (seat && seat.judge && seat.judge.voice) || {};
+        line = new SpeechSynthesisUtterance(sentence);
+        window._activeUtterance = line; // Prevent garbage collection in Chrome
+
+        const chosenVoice = getVoiceForSeat(seat);
+        if (chosenVoice) {
+          line.voice = chosenVoice;
+          line.lang = chosenVoice.lang;
+        } else {
+          line.lang = style.accent || 'en-US';
+        }
+        line.pitch = style.pitch || [0.95, 1.0, 1.08][(seat && seat.index || 0) % 3];
+        line.rate = style.rate || [1.05, 0.97, 1.1][(seat && seat.index || 0) % 3];
+        line.volume = 1;
+
+        let talkingStarted = false;
+        const startTalking = () => {
+          if (talkingStarted) return;
+          talkingStarted = true;
+          startMouth(seat);
+          const msPerWord = 330 / (line.rate || 1);
+          if (!typing) {
+            typing = setInterval(() => { if (shown < words.length - 1) show(shown + 1); }, msPerWord);
+          }
+        };
 
         // Some voices say exactly which word they are on. Others do not, so
         // the words also move along by time, at the voice's speed.
@@ -595,16 +666,28 @@
           if (e.name && e.name !== 'word') return;
           show(sentence.slice(0, e.charIndex).split(/\s+/).filter(Boolean).length + 1);
         };
-        line.onstart = () => {
-          startMouth(seat);
-          const msPerWord = 330 / line.rate;
-          typing = setInterval(() => { if (shown < words.length - 1) show(shown + 1); }, msPerWord);
-        };
+        line.onstart = startTalking;
         line.onend = done;
-        line.onerror = done;
+        line.onerror = (e) => {
+          console.warn('Speech synthesis notice:', e);
+          done();
+        };
+
+        // Fallback: in case onstart is delayed or missing
+        talkFallback = setTimeout(startTalking, 350);
+
         // Never wait for ever, in case the browser forgets to say it finished.
-        var safety = setTimeout(done, 2500 + sentence.length * 110);
-        speechSynthesis.speak(line);
+        safety = setTimeout(done, 2500 + sentence.length * 120);
+
+        try {
+          if (speechSynthesis.paused) {
+            speechSynthesis.resume();
+          }
+          speechSynthesis.speak(line);
+        } catch (err) {
+          console.warn('speechSynthesis.speak error:', err);
+          done();
+        }
       });
     }
 
@@ -747,7 +830,16 @@
         return;
       }
 
-      if (canSpeak) speechSynthesis.cancel();
+      if (canSpeak) {
+        try {
+          speechSynthesis.cancel();
+          if (speechSynthesis.paused) speechSynthesis.resume();
+          if (voicesOn) {
+            const primer = new SpeechSynthesisUtterance('');
+            speechSynthesis.speak(primer);
+          }
+        } catch (e) {}
+      }
       skipping = false;
       showError('');
       clearStage();
